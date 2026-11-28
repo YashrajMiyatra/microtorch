@@ -111,3 +111,53 @@ class CosineAnnealingWarmupLR(LRScheduler):
             cosine_factor = 0.5 * (1.0 + math.cos(math.pi * current_decay_epoch / decay_epochs))
             return self.min_lr + (self.base_lr - self.min_lr) * cosine_factor
 
+
+class OneCycleLR(LRScheduler):
+    """
+    Sets the learning rate according to the 1cycle learning rate policy (Smith, 2018).
+    Cycles learning rate from initial_lr to max_lr via cosine annealing,
+    then down to min_lr via cosine cooldown.
+    """
+
+    def __init__(
+        self,
+        optimizer: Optimizer,
+        max_lr: float,
+        total_steps: int,
+        pct_start: float = 0.3,
+        div_factor: float = 25.0,
+        final_div_factor: float = 1e4,
+        last_epoch: int = -1,
+    ) -> None:
+        if total_steps <= 0:
+            raise ValueError("total_steps must be a positive integer")
+        if not (0.0 < pct_start < 1.0):
+            raise ValueError("pct_start must be in (0, 1)")
+        if div_factor <= 0 or final_div_factor <= 0:
+            raise ValueError("div_factor and final_div_factor must be positive")
+
+        self.max_lr = float(max_lr)
+        self.total_steps = int(total_steps)
+        self.pct_start = float(pct_start)
+        self.div_factor = float(div_factor)
+        self.final_div_factor = float(final_div_factor)
+
+        self.initial_lr = self.max_lr / self.div_factor
+        self.min_lr = self.initial_lr / self.final_div_factor
+        self.step_size_up = max(1, int(self.total_steps * self.pct_start))
+        self.step_size_down = self.total_steps - self.step_size_up
+
+        optimizer.lr = self.initial_lr
+        super().__init__(optimizer, last_epoch)
+
+    def get_lr(self) -> float:
+        if self.last_epoch < self.step_size_up:
+            progress = self.last_epoch / self.step_size_up
+            return self.initial_lr + (self.max_lr - self.initial_lr) * 0.5 * (1.0 - math.cos(math.pi * progress))
+        elif self.last_epoch >= self.total_steps:
+            return self.min_lr
+        else:
+            progress = (self.last_epoch - self.step_size_up) / max(1, self.step_size_down)
+            return self.min_lr + (self.max_lr - self.min_lr) * 0.5 * (1.0 + math.cos(math.pi * progress))
+
+
