@@ -38,7 +38,13 @@ from .optim import (
     clip_grad_value_,
 )
 from .regularization import compute_gradient_penalty
-from .lr_scheduler import StepLR, ExponentialLR, CosineAnnealingLR, CosineAnnealingWarmupLR
+from .lr_scheduler import (
+    StepLR,
+    ExponentialLR,
+    CosineAnnealingLR,
+    CosineAnnealingWarmupLR,
+    OneCycleLR,
+)
 from .viz import to_mermaid, to_ascii_tree
 
 __all__ = [
@@ -76,6 +82,7 @@ __all__ = [
     "ExponentialLR",
     "CosineAnnealingLR",
     "CosineAnnealingWarmupLR",
+    "OneCycleLR",
     "to_mermaid",
     "to_ascii_tree",
 ]
