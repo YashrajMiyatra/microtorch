@@ -168,6 +168,74 @@ class Adagrad(Optimizer):
                 p._flat[i] -= clr * grad / std
 
 
+class RMSprop(Optimizer):
+    """
+    RMSprop Optimizer (Tieleman & Hinton, 2012).
+    Maintains a moving average of squared gradients, with optional momentum and
+    centered variance normalization.
+    """
+
+    def __init__(
+        self,
+        params: List[Parameter],
+        lr: float = 0.01,
+        alpha: float = 0.99,
+        eps: float = 1e-8,
+        weight_decay: float = 0.0,
+        momentum: float = 0.0,
+        centered: bool = False,
+    ) -> None:
+        if lr < 0.0:
+            raise ValueError(f"Invalid learning rate: {lr}")
+        if eps < 0.0:
+            raise ValueError(f"Invalid epsilon value: {eps}")
+        if momentum < 0.0:
+            raise ValueError(f"Invalid momentum value: {momentum}")
+        if weight_decay < 0.0:
+            raise ValueError(f"Invalid weight_decay value: {weight_decay}")
+        if not (0.0 <= alpha < 1.0):
+            raise ValueError(f"Invalid alpha value: {alpha}")
+
+        super().__init__(params, lr)
+        self.alpha = float(alpha)
+        self.eps = float(eps)
+        self.weight_decay = float(weight_decay)
+        self.momentum = float(momentum)
+        self.centered = bool(centered)
+
+        self.square_avg = [[0.0] * len(p._flat) for p in self.params]
+        self.grad_avg = [[0.0] * len(p._flat) for p in self.params] if self.centered else None
+        self.momentum_buffer = [[0.0] * len(p._flat) for p in self.params] if self.momentum > 0.0 else None
+
+    def step(self) -> None:
+        for idx, p in enumerate(self.params):
+            if p.grad is None:
+                continue
+            sq_avg = self.square_avg[idx]
+            g_avg = self.grad_avg[idx] if self.grad_avg is not None else None
+            buf = self.momentum_buffer[idx] if self.momentum_buffer is not None else None
+
+            for i in range(len(p._flat)):
+                grad = p.grad._flat[i]
+                if self.weight_decay != 0.0:
+                    grad += self.weight_decay * p._flat[i]
+
+                sq_avg[i] = self.alpha * sq_avg[i] + (1.0 - self.alpha) * (grad * grad)
+
+                if self.centered and g_avg is not None:
+                    g_avg[i] = self.alpha * g_avg[i] + (1.0 - self.alpha) * grad
+                    avg = sq_avg[i] - g_avg[i] * g_avg[i]
+                    denom = math.sqrt(max(0.0, avg)) + self.eps
+                else:
+                    denom = math.sqrt(sq_avg[i]) + self.eps
+
+                if self.momentum > 0.0 and buf is not None:
+                    buf[i] = self.momentum * buf[i] + grad / denom
+                    p._flat[i] -= self.lr * buf[i]
+                else:
+                    p._flat[i] -= self.lr * (grad / denom)
+
+
 def clip_grad_norm_(parameters: List[Parameter], max_norm: float, norm_type: float = 2.0) -> float:
     """
     Clips gradient norm of an iterable of parameters.
