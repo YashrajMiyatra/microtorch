@@ -342,6 +342,71 @@ class LayerNorm(Module):
         return out
 
 
+class RMSNorm(Module):
+    """
+    Root Mean Square Layer Normalization (Zhang & Sennrich, 2019):
+    y = (x / sqrt(mean(x^2) + eps)) * gamma
+    """
+
+    def __init__(self, normalized_shape: int, eps: float = 1e-8) -> None:
+        super().__init__()
+        if normalized_shape <= 0:
+            raise ValueError("normalized_shape must be positive")
+        self.normalized_shape = normalized_shape
+        self.eps = eps
+        self.gamma = Parameter(Tensor.ones(1, normalized_shape).data)
+
+    def forward(self, x: Tensor) -> Tensor:
+        if len(x.shape) != 2:
+            raise ValueError(f"RMSNorm requires a 2D tensor, got {x.shape}")
+        M, N = x.shape
+        if N != self.normalized_shape:
+            raise ValueError(f"Expected last dimension {self.normalized_shape}, got {N}")
+
+        out_flat = [0.0] * (M * N)
+        rms_cache = [0.0] * M
+        for i in range(M):
+            row = x._flat[i * N : (i + 1) * N]
+            mean_sq = sum(v * v for v in row) / N
+            rms = math.sqrt(mean_sq + self.eps)
+            rms_cache[i] = rms
+            for j in range(N):
+                out_flat[i * N + j] = (row[j] / rms) * self.gamma._flat[j]
+
+        out = Tensor(
+            _unflatten(out_flat, (M, N)),
+            requires_grad=x.requires_grad or self.gamma.requires_grad,
+            _children=(x, self.gamma),
+            _op="RMSNorm",
+        )
+
+        def _backward() -> None:
+            if out.grad is None:
+                return
+            for i in range(M):
+                row = x._flat[i * N : (i + 1) * N]
+                rms = rms_cache[i]
+                x_hat = [row[j] / rms for j in range(N)]
+                dout = out.grad._flat[i * N : (i + 1) * N]
+
+                if self.gamma.requires_grad:
+                    if self.gamma.grad is None:
+                        self.gamma.grad = Tensor.zeros(1, N)
+                    for j in range(N):
+                        self.gamma.grad._flat[j] += dout[j] * x_hat[j]
+
+                if x.requires_grad:
+                    if x.grad is None:
+                        x.grad = Tensor.zeros(*x.shape)
+                    dx_hat = [dout[j] * self.gamma._flat[j] for j in range(N)]
+                    dot = sum(dx_hat[k] * x_hat[k] for k in range(N)) / N
+                    for j in range(N):
+                        x.grad._flat[i * N + j] += (dx_hat[j] - x_hat[j] * dot) / rms
+
+        out._backward = _backward
+        return out
+
+
 class MultiHeadAttention(Module):
     """
     Scaled Dot-Product Multi-Head Self-Attention primitive for sequence modeling:
