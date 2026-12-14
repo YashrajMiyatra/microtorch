@@ -182,6 +182,64 @@ class Tanh(Module):
         return x.tanh()
 
 
+class SiLU(Module):
+    """Sigmoid Linear Unit (Swish) activation: SiLU(x) = x * sigmoid(x)."""
+
+    def forward(self, x: Tensor) -> Tensor:
+        sig_vals = [1.0 / (1.0 + math.exp(-max(-50.0, min(50.0, v)))) for v in x._flat]
+        out_flat = [x._flat[i] * sig_vals[i] for i in range(len(x._flat))]
+        out = Tensor(
+            _unflatten(out_flat, x.shape),
+            requires_grad=x.requires_grad,
+            _children=(x,),
+            _op="SiLU",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not x.requires_grad:
+                return
+            if x.grad is None:
+                x.grad = Tensor.zeros(*x.shape)
+            for i in range(len(x._flat)):
+                s = sig_vals[i]
+                v = x._flat[i]
+                grad = s * (1.0 + v * (1.0 - s))
+                x.grad._flat[i] += out.grad._flat[i] * grad
+
+        out._backward = _backward
+        return out
+
+
+class GELU(Module):
+    """Gaussian Error Linear Unit activation: GELU(x) = 0.5 * x * (1 + erf(x / sqrt(2)))."""
+
+    def forward(self, x: Tensor) -> Tensor:
+        inv_sqrt2 = 1.0 / math.sqrt(2.0)
+        inv_sqrt2pi = 1.0 / math.sqrt(2.0 * math.pi)
+        cdfs = [0.5 * (1.0 + math.erf(v * inv_sqrt2)) for v in x._flat]
+        out_flat = [x._flat[i] * cdfs[i] for i in range(len(x._flat))]
+        out = Tensor(
+            _unflatten(out_flat, x.shape),
+            requires_grad=x.requires_grad,
+            _children=(x,),
+            _op="GELU",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not x.requires_grad:
+                return
+            if x.grad is None:
+                x.grad = Tensor.zeros(*x.shape)
+            for i in range(len(x._flat)):
+                v = x._flat[i]
+                pdf = inv_sqrt2pi * math.exp(-0.5 * v * v)
+                grad = cdfs[i] + v * pdf
+                x.grad._flat[i] += out.grad._flat[i] * grad
+
+        out._backward = _backward
+        return out
+
+
 class MSELoss(Module):
     """Mean Squared Error loss: (1/N) * sum((pred - target)^2)."""
 
