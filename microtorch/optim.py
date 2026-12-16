@@ -236,6 +236,70 @@ class RMSprop(Optimizer):
                     p._flat[i] -= self.lr * (grad / denom)
 
 
+class NAdam(Optimizer):
+    """
+    Nesterov-accelerated Adaptive Moment Estimation (Dozat, 2016).
+    Incorporates Nesterov momentum lookahead into Adam's bias-corrected first moment:
+    m_nesterov = mu_{t+1} * m_hat_next + (1 - mu_t) * g_hat_t
+    """
+
+    def __init__(
+        self,
+        params: List[Parameter],
+        lr: float = 0.002,
+        betas: tuple[float, float] = (0.9, 0.999),
+        eps: float = 1e-8,
+        weight_decay: float = 0.0,
+        momentum_decay: float = 0.004,
+    ) -> None:
+        if lr < 0.0:
+            raise ValueError(f"Invalid learning rate: {lr}")
+        if not (0.0 <= betas[0] < 1.0) or not (0.0 <= betas[1] < 1.0):
+            raise ValueError(f"Invalid beta parameters: {betas}")
+        if eps < 0.0:
+            raise ValueError(f"Invalid epsilon value: {eps}")
+
+        super().__init__(params, lr)
+        self.beta1, self.beta2 = float(betas[0]), float(betas[1])
+        self.eps = float(eps)
+        self.weight_decay = float(weight_decay)
+        self.momentum_decay = float(momentum_decay)
+
+        self.m = [[0.0] * len(p._flat) for p in self.params]
+        self.v = [[0.0] * len(p._flat) for p in self.params]
+        self.t = 0
+        self.mu_product = 1.0
+
+    def step(self) -> None:
+        self.t += 1
+        mu_t = self.beta1 * (1.0 - 0.5 * (0.96 ** (self.t * self.momentum_decay)))
+        mu_next = self.beta1 * (1.0 - 0.5 * (0.96 ** ((self.t + 1) * self.momentum_decay)))
+        self.mu_product *= mu_t
+        mu_prod_next = self.mu_product * mu_next
+
+        bias_corr2 = 1.0 - (self.beta2 ** self.t)
+
+        for idx, p in enumerate(self.params):
+            if p.grad is None:
+                continue
+            m = self.m[idx]
+            v = self.v[idx]
+            for i in range(len(p._flat)):
+                grad = p.grad._flat[i]
+                if self.weight_decay != 0.0:
+                    grad += self.weight_decay * p._flat[i]
+
+                m[i] = self.beta1 * m[i] + (1.0 - self.beta1) * grad
+                v[i] = self.beta2 * v[i] + (1.0 - self.beta2) * (grad * grad)
+
+                m_hat = (mu_next * m[i]) / (1.0 - mu_prod_next) + ((1.0 - mu_t) * grad) / (
+                    1.0 - self.mu_product
+                )
+                v_hat = v[i] / bias_corr2
+
+                p._flat[i] -= self.lr * m_hat / (math.sqrt(v_hat) + self.eps)
+
+
 def clip_grad_norm_(parameters: List[Parameter], max_norm: float, norm_type: float = 2.0) -> float:
     """
     Clips gradient norm of an iterable of parameters.
