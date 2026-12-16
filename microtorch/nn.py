@@ -154,6 +154,66 @@ class Linear(Module):
         return out
 
 
+class Embedding(Module):
+    """Lookup table storing embeddings of a fixed dictionary and size."""
+
+    def __init__(self, num_embeddings: int, embedding_dim: int) -> None:
+        super().__init__()
+        if num_embeddings <= 0 or embedding_dim <= 0:
+            raise ValueError("num_embeddings and embedding_dim must be positive")
+        self.num_embeddings = num_embeddings
+        self.embedding_dim = embedding_dim
+        self.weight = Parameter(Tensor.randn(num_embeddings, embedding_dim).data)
+
+    def forward(self, indices: List[Any]) -> Tensor:
+        if not indices:
+            raise ValueError("indices must not be empty")
+        is_2d = isinstance(indices[0], (list, tuple))
+        if is_2d:
+            batch_size = len(indices)
+            seq_len = len(indices[0])
+            flat_idx = []
+            for row in indices:
+                if len(row) != seq_len:
+                    raise ValueError("All sequences in batch must have equal length")
+                flat_idx.extend(int(i) for i in row)
+            out_shape = (batch_size, seq_len, self.embedding_dim)
+        else:
+            flat_idx = [int(i) for i in indices]
+            out_shape = (len(flat_idx), self.embedding_dim)
+
+        for idx in flat_idx:
+            if idx < 0 or idx >= self.num_embeddings:
+                raise IndexError(f"Embedding index {idx} out of range [0, {self.num_embeddings})")
+
+        dim = self.embedding_dim
+        out_flat: List[float] = []
+        for idx in flat_idx:
+            start = idx * dim
+            out_flat.extend(self.weight._flat[start : start + dim])
+
+        out = Tensor(
+            _unflatten(out_flat, out_shape),
+            requires_grad=self.weight.requires_grad,
+            _children=(self.weight,),
+            _op="Embedding",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not self.weight.requires_grad:
+                return
+            if self.weight.grad is None:
+                self.weight.grad = Tensor.zeros(self.num_embeddings, dim)
+            for pos, idx in enumerate(flat_idx):
+                g_off = pos * dim
+                w_off = idx * dim
+                for j in range(dim):
+                    self.weight.grad._flat[w_off + j] += out.grad._flat[g_off + j]
+
+        out._backward = _backward
+        return out
+
+
 class Sequential(Module):
     """Chains multiple modules sequentially."""
 
