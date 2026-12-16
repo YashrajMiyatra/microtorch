@@ -300,6 +300,58 @@ class NAdam(Optimizer):
                 p._flat[i] -= self.lr * m_hat / (math.sqrt(v_hat) + self.eps)
 
 
+class Adamax(Optimizer):
+    """
+    Adamax Optimizer (Kingma & Ba, 2015).
+    Infinity-norm variant of Adam using exponentially weighted infinity norm:
+    u_t = max(beta2 * u_{t-1}, |g_t|)
+    theta_t = theta_{t-1} - (lr / (1 - beta1^t)) * (m_t / (u_t + eps))
+    """
+
+    def __init__(
+        self,
+        params: List[Parameter],
+        lr: float = 0.002,
+        betas: tuple[float, float] = (0.9, 0.999),
+        eps: float = 1e-8,
+        weight_decay: float = 0.0,
+    ) -> None:
+        if lr < 0.0:
+            raise ValueError(f"Invalid learning rate: {lr}")
+        if not (0.0 <= betas[0] < 1.0) or not (0.0 <= betas[1] < 1.0):
+            raise ValueError(f"Invalid beta parameters: {betas}")
+        if eps < 0.0:
+            raise ValueError(f"Invalid epsilon value: {eps}")
+
+        super().__init__(params, lr)
+        self.beta1, self.beta2 = float(betas[0]), float(betas[1])
+        self.eps = float(eps)
+        self.weight_decay = float(weight_decay)
+
+        self.m = [[0.0] * len(p._flat) for p in self.params]
+        self.u = [[0.0] * len(p._flat) for p in self.params]
+        self.t = 0
+
+    def step(self) -> None:
+        self.t += 1
+        bias_corr1 = 1.0 - (self.beta1 ** self.t)
+        step_size = self.lr / bias_corr1
+
+        for idx, p in enumerate(self.params):
+            if p.grad is None:
+                continue
+            m = self.m[idx]
+            u = self.u[idx]
+            for i in range(len(p._flat)):
+                grad = p.grad._flat[i]
+                if self.weight_decay != 0.0:
+                    grad += self.weight_decay * p._flat[i]
+
+                m[i] = self.beta1 * m[i] + (1.0 - self.beta1) * grad
+                u[i] = max(self.beta2 * u[i], abs(grad))
+                p._flat[i] -= step_size * m[i] / (u[i] + self.eps)
+
+
 def clip_grad_norm_(parameters: List[Parameter], max_norm: float, norm_type: float = 2.0) -> float:
     """
     Clips gradient norm of an iterable of parameters.
