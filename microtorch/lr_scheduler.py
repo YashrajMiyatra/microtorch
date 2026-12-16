@@ -161,3 +161,84 @@ class OneCycleLR(LRScheduler):
             return self.min_lr + (self.max_lr - self.min_lr) * 0.5 * (1.0 + math.cos(math.pi * progress))
 
 
+class ReduceLROnPlateau:
+    """
+    Reduces learning rate when a monitored metric has stopped improving.
+    Supports 'min'/'max' modes, relative/absolute thresholds, patience, and cooldown.
+    """
+
+    def __init__(
+        self,
+        optimizer: Optimizer,
+        mode: str = "min",
+        factor: float = 0.1,
+        patience: int = 10,
+        threshold: float = 1e-4,
+        threshold_mode: str = "rel",
+        cooldown: int = 0,
+        min_lr: float = 0.0,
+        eps: float = 1e-8,
+    ) -> None:
+        if mode not in ("min", "max"):
+            raise ValueError(f"mode must be 'min' or 'max', got '{mode}'")
+        if not (0.0 < factor < 1.0):
+            raise ValueError(f"factor must be in (0, 1), got {factor}")
+        if patience < 0 or cooldown < 0:
+            raise ValueError("patience and cooldown must be non-negative")
+        if threshold_mode not in ("rel", "abs"):
+            raise ValueError(f"threshold_mode must be 'rel' or 'abs', got '{threshold_mode}'")
+
+        self.optimizer = optimizer
+        self.mode = mode
+        self.factor = float(factor)
+        self.patience = int(patience)
+        self.threshold = float(threshold)
+        self.threshold_mode = threshold_mode
+        self.cooldown = int(cooldown)
+        self.min_lr = float(min_lr)
+        self.eps = float(eps)
+
+        self.best: float = float("inf") if mode == "min" else float("-inf")
+        self.num_bad_epochs: int = 0
+        self.cooldown_counter: int = 0
+        self.last_epoch: int = 0
+
+    def _is_better(self, current: float, best: float) -> bool:
+        if best in (float("inf"), float("-inf")):
+            return True
+        if self.mode == "min" and self.threshold_mode == "rel":
+            return current < best * (1.0 - self.threshold)
+        if self.mode == "min" and self.threshold_mode == "abs":
+            return current < best - self.threshold
+        if self.mode == "max" and self.threshold_mode == "rel":
+            return current > best * (1.0 + self.threshold)
+        return current > best + self.threshold
+
+    def step(self, metrics: float) -> float:
+        current = float(metrics)
+        self.last_epoch += 1
+
+        if self._is_better(current, self.best):
+            self.best = current
+            self.num_bad_epochs = 0
+        else:
+            self.num_bad_epochs += 1
+
+        if self.cooldown_counter > 0:
+            self.cooldown_counter -= 1
+            self.num_bad_epochs = 0
+        elif self.num_bad_epochs > self.patience:
+            old_lr = self.optimizer.lr
+            new_lr = max(old_lr * self.factor, self.min_lr)
+            if old_lr - new_lr > self.eps:
+                self.optimizer.lr = new_lr
+            self.cooldown_counter = self.cooldown
+            self.num_bad_epochs = 0
+
+        return self.optimizer.lr
+
+    def get_last_lr(self) -> float:
+        return self.optimizer.lr
+
+
+
