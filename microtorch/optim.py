@@ -352,6 +352,75 @@ class Adamax(Optimizer):
                 p._flat[i] -= step_size * m[i] / (u[i] + self.eps)
 
 
+class RAdam(Optimizer):
+    """
+    Rectified Adam Optimizer (Liu et al., 2019).
+    Adapts adaptive learning rate variance dynamically using a rectification term
+    r_t when the approximated SMA length rho_t > 5, falling back to unadapted momentum otherwise.
+    """
+
+    def __init__(
+        self,
+        params: List[Parameter],
+        lr: float = 0.001,
+        betas: tuple[float, float] = (0.9, 0.999),
+        eps: float = 1e-8,
+        weight_decay: float = 0.0,
+    ) -> None:
+        if lr < 0.0:
+            raise ValueError(f"Invalid learning rate: {lr}")
+        if not (0.0 <= betas[0] < 1.0) or not (0.0 <= betas[1] < 1.0):
+            raise ValueError(f"Invalid beta parameters: {betas}")
+        if eps < 0.0:
+            raise ValueError(f"Invalid epsilon value: {eps}")
+
+        super().__init__(params, lr)
+        self.beta1, self.beta2 = float(betas[0]), float(betas[1])
+        self.eps = float(eps)
+        self.weight_decay = float(weight_decay)
+
+        self.m = [[0.0] * len(p._flat) for p in self.params]
+        self.v = [[0.0] * len(p._flat) for p in self.params]
+        self.t = 0
+
+    def step(self) -> None:
+        self.t += 1
+        beta1_t = self.beta1 ** self.t
+        beta2_t = self.beta2 ** self.t
+        rho_inf = 2.0 / (1.0 - self.beta2) - 1.0
+        rho_t = rho_inf - (2.0 * self.t * beta2_t) / (1.0 - beta2_t)
+
+        use_rect = rho_t > 5.0
+        if use_rect:
+            rect = math.sqrt(
+                ((rho_t - 4.0) * (rho_t - 2.0) * rho_inf)
+                / ((rho_inf - 4.0) * (rho_inf - 2.0) * rho_t)
+            )
+            step_size = self.lr * rect / (1.0 - beta1_t)
+            denom_corr = math.sqrt(1.0 - beta2_t)
+        else:
+            step_size = self.lr / (1.0 - beta1_t)
+
+        for idx, p in enumerate(self.params):
+            if p.grad is None:
+                continue
+            m = self.m[idx]
+            v = self.v[idx]
+            for i in range(len(p._flat)):
+                grad = p.grad._flat[i]
+                if self.weight_decay != 0.0:
+                    grad += self.weight_decay * p._flat[i]
+
+                m[i] = self.beta1 * m[i] + (1.0 - self.beta1) * grad
+                v[i] = self.beta2 * v[i] + (1.0 - self.beta2) * (grad * grad)
+
+                if use_rect:
+                    v_hat_sqrt = math.sqrt(v[i]) / denom_corr
+                    p._flat[i] -= step_size * m[i] / (v_hat_sqrt + self.eps)
+                else:
+                    p._flat[i] -= step_size * m[i]
+
+
 def clip_grad_norm_(parameters: List[Parameter], max_norm: float, norm_type: float = 2.0) -> float:
     """
     Clips gradient norm of an iterable of parameters.
