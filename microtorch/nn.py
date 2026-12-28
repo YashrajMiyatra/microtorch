@@ -300,6 +300,65 @@ class GELU(Module):
         return out
 
 
+class LeakyReLU(Module):
+    """Leaky ReLU activation: LeakyReLU(x) = x if x > 0 else negative_slope * x."""
+
+    def __init__(self, negative_slope: float = 0.01) -> None:
+        self.negative_slope = float(negative_slope)
+
+    def forward(self, x: Tensor) -> Tensor:
+        slope = self.negative_slope
+        out_flat = [v if v > 0.0 else slope * v for v in x._flat]
+        out = Tensor(
+            _unflatten(out_flat, x.shape),
+            requires_grad=x.requires_grad,
+            _children=(x,),
+            _op="LeakyReLU",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not x.requires_grad:
+                return
+            if x.grad is None:
+                x.grad = Tensor.zeros(*x.shape)
+            for i in range(len(x._flat)):
+                scale = 1.0 if x._flat[i] > 0.0 else slope
+                x.grad._flat[i] += out.grad._flat[i] * scale
+
+        out._backward = _backward
+        return out
+
+
+class ELU(Module):
+    """Exponential Linear Unit activation: ELU(x) = x if x > 0 else alpha * (exp(x) - 1)."""
+
+    def __init__(self, alpha: float = 1.0) -> None:
+        self.alpha = float(alpha)
+
+    def forward(self, x: Tensor) -> Tensor:
+        alpha = self.alpha
+        exp_vals = [math.exp(max(-50.0, v)) if v <= 0.0 else 1.0 for v in x._flat]
+        out_flat = [v if v > 0.0 else alpha * (exp_vals[i] - 1.0) for i, v in enumerate(x._flat)]
+        out = Tensor(
+            _unflatten(out_flat, x.shape),
+            requires_grad=x.requires_grad,
+            _children=(x,),
+            _op="ELU",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not x.requires_grad:
+                return
+            if x.grad is None:
+                x.grad = Tensor.zeros(*x.shape)
+            for i in range(len(x._flat)):
+                scale = 1.0 if x._flat[i] > 0.0 else alpha * exp_vals[i]
+                x.grad._flat[i] += out.grad._flat[i] * scale
+
+        out._backward = _backward
+        return out
+
+
 class MSELoss(Module):
     """Mean Squared Error loss: (1/N) * sum((pred - target)^2)."""
 
