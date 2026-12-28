@@ -359,6 +359,84 @@ class ELU(Module):
         return out
 
 
+class Softplus(Module):
+    """Smooth approximation to ReLU: Softplus(x) = (1/beta) * log(1 + exp(beta * x))."""
+
+    def __init__(self, beta: float = 1.0, threshold: float = 20.0) -> None:
+        if beta <= 0.0:
+            raise ValueError(f"beta must be positive, got {beta}")
+        self.beta = float(beta)
+        self.threshold = float(threshold)
+
+    def forward(self, x: Tensor) -> Tensor:
+        beta = self.beta
+        thresh = self.threshold
+        out_flat = []
+        sig_vals = []
+        for v in x._flat:
+            scaled = beta * v
+            if scaled > thresh:
+                out_flat.append(v)
+                sig_vals.append(1.0)
+            else:
+                out_flat.append(math.log1p(math.exp(max(-50.0, scaled))) / beta)
+                sig_vals.append(1.0 / (1.0 + math.exp(-max(-50.0, scaled))))
+
+        out = Tensor(
+            _unflatten(out_flat, x.shape),
+            requires_grad=x.requires_grad,
+            _children=(x,),
+            _op="Softplus",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not x.requires_grad:
+                return
+            if x.grad is None:
+                x.grad = Tensor.zeros(*x.shape)
+            for i in range(len(x._flat)):
+                x.grad._flat[i] += out.grad._flat[i] * sig_vals[i]
+
+        out._backward = _backward
+        return out
+
+
+class Mish(Module):
+    """Self-regularized non-monotonic activation: Mish(x) = x * tanh(softplus(x))."""
+
+    def forward(self, x: Tensor) -> Tensor:
+        out_flat = []
+        grads = []
+        for v in x._flat:
+            if v > 20.0:
+                sp = v
+                sig = 1.0
+            else:
+                sp = math.log1p(math.exp(max(-50.0, v)))
+                sig = 1.0 / (1.0 + math.exp(-max(-50.0, v)))
+            th = math.tanh(sp)
+            out_flat.append(v * th)
+            grads.append(th + v * (1.0 - th * th) * sig)
+
+        out = Tensor(
+            _unflatten(out_flat, x.shape),
+            requires_grad=x.requires_grad,
+            _children=(x,),
+            _op="Mish",
+        )
+
+        def _backward() -> None:
+            if out.grad is None or not x.requires_grad:
+                return
+            if x.grad is None:
+                x.grad = Tensor.zeros(*x.shape)
+            for i in range(len(x._flat)):
+                x.grad._flat[i] += out.grad._flat[i] * grads[i]
+
+        out._backward = _backward
+        return out
+
+
 class MSELoss(Module):
     """Mean Squared Error loss: (1/N) * sum((pred - target)^2)."""
 
