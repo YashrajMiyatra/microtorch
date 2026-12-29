@@ -57,6 +57,7 @@ from .lr_scheduler import (
     CosineAnnealingWarmupLR,
     OneCycleLR,
     ReduceLROnPlateau,
+    LinearLR,
 )
 from .viz import to_mermaid, to_ascii_tree
 
@@ -109,6 +110,7 @@ __all__ = [
     "CosineAnnealingWarmupLR",
     "OneCycleLR",
     "ReduceLROnPlateau",
+    "LinearLR",
     "to_mermaid",
     "to_ascii_tree",
 ]
