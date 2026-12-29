@@ -8,7 +8,7 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-success.svg)](https://github.com)
-[![Tests](https://img.shields.io/badge/tests-72%20passing-3fb950.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-89%20passing-3fb950.svg)](tests/)
 
 *Build N-dimensional reverse-mode automatic differentiation, transformer primitives, and training optimizers from first principles in pure Python.*
 
@@ -22,7 +22,7 @@
 
 Most from-scratch tutorials implement scalar-only autograd (like `micrograd`), which cannot perform batched matrix operations cleanly or mirror real PyTorch modules.
 
-**MicroTorch** implements **full N-dimensional Tensors with reverse-mode automatic differentiation**, broadcasting, transformer layers (`MultiHeadAttention`, `LayerNorm`, `RMSNorm`), 9 loss functions, 5 optimizers, LR schedulers, and DAG visualizers with **zero external dependencies** (no NumPy, no PyTorch).
+**MicroTorch** implements **full N-dimensional Tensors with reverse-mode automatic differentiation**, broadcasting, transformer layers (`MultiHeadAttention`, `LayerNorm`, `RMSNorm`), 9 loss functions, 8 optimizers, LR schedulers, and DAG visualizers with **zero external dependencies** (no NumPy, no PyTorch).
 
 ```mermaid
 flowchart LR
@@ -40,11 +40,11 @@ flowchart LR
 | :--- | :--- |
 | **Autograd Core** | `Tensor`, dynamic DAG, broadcasting, reductions (`sum`, `mean`), `@` matmul, `T` transpose |
 | **Layers & Norms** | `Module`, `Parameter`, `Linear`, `Sequential`, `MultiHeadAttention`, `LayerNorm`, `RMSNorm`, `Dropout` |
-| **Activations** | `ReLU`, `Sigmoid`, `Tanh`, `Softmax` |
+| **Activations** | `ReLU`, `Sigmoid`, `Tanh`, `SiLU`, `GELU`, `LeakyReLU`, `ELU`, `Softplus`, `Mish`, `Softmax` |
 | **Loss Functions** | `MSELoss`, `CrossEntropyLoss`, `BCEWithLogitsLoss`, `L1Loss`, `SmoothL1Loss`, `CosineSimilarity`, `CosineEmbeddingLoss`, `TripletMarginLoss`, `LabelSmoothingCrossEntropyLoss` |
-| **Optimizers** | `SGD` (momentum), `Adam`, `AdamW`, `Adagrad`, `RMSprop` (centered & momentum) |
+| **Optimizers** | `SGD` (momentum), `Adam`, `AdamW`, `Adagrad`, `RMSprop`, `NAdam`, `Adamax`, `RAdam` |
 | **Training Utilities** | `GradientAccumulator`, `GradScaler`, `clip_grad_norm_`, `clip_grad_value_`, `compute_gradient_penalty` |
-| **LR Schedulers** | `StepLR`, `ExponentialLR`, `CosineAnnealingLR`, `CosineAnnealingWarmupLR`, `OneCycleLR` |
+| **LR Schedulers** | `StepLR`, `ExponentialLR`, `CosineAnnealingLR`, `CosineAnnealingWarmupLR`, `OneCycleLR`, `ReduceLROnPlateau` |
 | **Visualization** | `to_ascii_tree()`, `to_mermaid()` computation DAG exporters |
 
 ---
@@ -162,7 +162,7 @@ print(to_ascii_tree(loss))
 python3 -m unittest discover -s tests -v
 ```
 
-All **72 unit tests** pass across Python 3.10, 3.11, 3.12, and 3.13 in CI.
+All **89 unit tests** pass across Python 3.10, 3.11, 3.12, and 3.13 in CI.
 
 ---
 
