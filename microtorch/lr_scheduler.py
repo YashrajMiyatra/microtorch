@@ -241,4 +241,40 @@ class ReduceLROnPlateau:
         return self.optimizer.lr
 
 
+class LinearLR(LRScheduler):
+    """
+    Decays or warms up the learning rate by linearly changing small multiplicative factor
+    from start_factor to end_factor over total_iters steps.
+    """
+
+    def __init__(
+        self,
+        optimizer: Optimizer,
+        start_factor: float = 1.0 / 3.0,
+        end_factor: float = 1.0,
+        total_iters: int = 5,
+        last_epoch: int = -1,
+    ) -> None:
+        if not (0.0 < start_factor <= 1.0):
+            raise ValueError(f"start_factor must be in (0, 1], got {start_factor}")
+        if not (0.0 <= end_factor <= 1.0):
+            raise ValueError(f"end_factor must be in [0, 1], got {end_factor}")
+        if total_iters < 1:
+            raise ValueError(f"total_iters must be >= 1, got {total_iters}")
+
+        self.start_factor = float(start_factor)
+        self.end_factor = float(end_factor)
+        self.total_iters = int(total_iters)
+        super().__init__(optimizer, last_epoch)
+
+    def get_lr(self) -> float:
+        if self.last_epoch == 0:
+            return self.base_lr * self.start_factor
+        if self.last_epoch >= self.total_iters:
+            return self.base_lr * self.end_factor
+        progress = self.last_epoch / self.total_iters
+        factor = self.start_factor + (self.end_factor - self.start_factor) * progress
+        return self.base_lr * factor
+
+
 
