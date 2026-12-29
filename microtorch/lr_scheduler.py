@@ -277,4 +277,30 @@ class LinearLR(LRScheduler):
         return self.base_lr * factor
 
 
+class MultiStepLR(LRScheduler):
+    """Decays the learning rate of each parameter group by gamma at each milestone epoch."""
+
+    def __init__(
+        self,
+        optimizer: Optimizer,
+        milestones: List[int],
+        gamma: float = 0.1,
+        last_epoch: int = -1,
+    ) -> None:
+        if any(m < 0 for m in milestones):
+            raise ValueError("milestones must be non-negative integers")
+        if gamma < 0.0:
+            raise ValueError(f"gamma must be non-negative, got {gamma}")
+
+        self.milestones = sorted(milestones)
+        self.gamma = float(gamma)
+        super().__init__(optimizer, last_epoch)
+
+    def get_lr(self) -> float:
+        if self.last_epoch == 0:
+            return self.base_lr
+        hits = sum(1 for m in self.milestones if m <= self.last_epoch)
+        return self.base_lr * (self.gamma ** hits)
+
+
 
