@@ -58,6 +58,7 @@ from .lr_scheduler import (
     OneCycleLR,
     ReduceLROnPlateau,
     LinearLR,
+    MultiStepLR,
 )
 from .viz import to_mermaid, to_ascii_tree
 
@@ -111,6 +112,7 @@ __all__ = [
     "OneCycleLR",
     "ReduceLROnPlateau",
     "LinearLR",
+    "MultiStepLR",
     "to_mermaid",
     "to_ascii_tree",
 ]
