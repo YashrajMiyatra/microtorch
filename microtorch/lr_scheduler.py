@@ -303,4 +303,32 @@ class MultiStepLR(LRScheduler):
         return self.base_lr * (self.gamma ** hits)
 
 
+class ConstantLR(LRScheduler):
+    """
+    Multiplies learning rate by a constant factor until last_epoch reaches total_iters,
+    then restores base_lr cleanly.
+    """
+
+    def __init__(
+        self,
+        optimizer: Optimizer,
+        factor: float = 1.0 / 3.0,
+        total_iters: int = 5,
+        last_epoch: int = -1,
+    ) -> None:
+        if not (0.0 <= factor <= 1.0):
+            raise ValueError(f"factor must be in [0, 1], got {factor}")
+        if total_iters < 0:
+            raise ValueError(f"total_iters must be non-negative, got {total_iters}")
+
+        self.factor = float(factor)
+        self.total_iters = int(total_iters)
+        super().__init__(optimizer, last_epoch)
+
+    def get_lr(self) -> float:
+        if self.last_epoch < self.total_iters:
+            return self.base_lr * self.factor
+        return self.base_lr
+
+
 
