@@ -1063,3 +1063,66 @@ class LabelSmoothingCrossEntropyLoss(Module):
 
         out._backward = _backward
         return out
+
+
+class HuberLoss(Module):
+    """
+    Huber Loss (smooth combination of L2 below delta and L1 above delta):
+    L_i = 0.5 * (y_hat - y)^2                   if |y_hat - y| <= delta
+        = delta * (|y_hat - y| - 0.5 * delta)   otherwise
+    """
+
+    def __init__(self, delta: float = 1.0, reduction: str = "mean") -> None:
+        super().__init__()
+        if delta <= 0.0:
+            raise ValueError(f"delta must be > 0, got {delta}")
+        if reduction not in ("mean", "sum"):
+            raise ValueError(f"reduction must be 'mean' or 'sum', got '{reduction}'")
+        self.delta = float(delta)
+        self.reduction = reduction
+
+    def forward(self, pred: Tensor, target: Tensor) -> Tensor:
+        if len(pred._flat) != len(target._flat):
+            raise ValueError(
+                f"pred and target must have same number of elements, got {len(pred._flat)} and {len(target._flat)}"
+            )
+        n = len(pred._flat)
+        if n == 0:
+            return Tensor(0.0, requires_grad=pred.requires_grad or target.requires_grad)
+
+        diffs = [p - t for p, t in zip(pred._flat, target._flat)]
+        total = 0.0
+        for d in diffs:
+            ad = abs(d)
+            if ad <= self.delta:
+                total += 0.5 * d * d
+            else:
+                total += self.delta * (ad - 0.5 * self.delta)
+
+        loss_val = (total / n) if self.reduction == "mean" else total
+        out = Tensor(
+            loss_val,
+            requires_grad=pred.requires_grad or target.requires_grad,
+            _children=(pred, target),
+            _op="HuberLoss",
+        )
+
+        def _backward():
+            out_g = out.grad._flat[0] if out.grad is not None else 1.0
+            scale = (out_g / n) if self.reduction == "mean" else out_g
+            if pred.requires_grad and pred.grad is None:
+                pred.grad = Tensor.zeros(*pred.shape)
+            if target.requires_grad and target.grad is None:
+                target.grad = Tensor.zeros(*target.shape)
+            for i, d in enumerate(diffs):
+                if abs(d) <= self.delta:
+                    g = d
+                else:
+                    g = self.delta if d > 0.0 else -self.delta
+                if pred.requires_grad:
+                    pred.grad._flat[i] += g * scale
+                if target.requires_grad:
+                    target.grad._flat[i] -= g * scale
+
+        out._backward = _backward
+        return out
