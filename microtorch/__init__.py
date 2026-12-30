@@ -34,6 +34,7 @@ from .nn import (
     CosineEmbeddingLoss,
     TripletMarginLoss,
     LabelSmoothingCrossEntropyLoss,
+    HuberLoss,
 )
 from .optim import (
     SGD,
@@ -93,6 +94,7 @@ __all__ = [
     "CosineEmbeddingLoss",
     "TripletMarginLoss",
     "LabelSmoothingCrossEntropyLoss",
+    "HuberLoss",
     "SGD",
     "Adam",
     "AdamW",
