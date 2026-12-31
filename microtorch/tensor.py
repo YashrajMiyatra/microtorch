@@ -55,6 +55,46 @@ def _zeros(shape: Tuple[int, ...]) -> List[float]:
     return [0.0] * size
 
 
+def _broadcast_shape(shape_a: Tuple[int, ...], shape_b: Tuple[int, ...]) -> Tuple[int, ...]:
+    """Compute NumPy-style broadcasted output shape or raise ValueError."""
+    ndim = max(len(shape_a), len(shape_b))
+    pad_a = (1,) * (ndim - len(shape_a)) + shape_a
+    pad_b = (1,) * (ndim - len(shape_b)) + shape_b
+    out = []
+    for da, db in zip(pad_a, pad_b):
+        if da == db:
+            out.append(da)
+        elif da == 1:
+            out.append(db)
+        elif db == 1:
+            out.append(da)
+        else:
+            raise ValueError(f"Shape mismatch: {shape_a} vs {shape_b}")
+    return tuple(out)
+
+
+def _broadcast_index_map(src_shape: Tuple[int, ...], out_shape: Tuple[int, ...]) -> List[int]:
+    """Map each flat output index in out_shape to its corresponding flat index in src_shape."""
+    ndim = len(out_shape)
+    if ndim == 0:
+        return [0]
+    padded = (1,) * (ndim - len(src_shape)) + src_shape
+    src_strides = [0] * ndim
+    stride = 1
+    for axis in range(ndim - 1, -1, -1):
+        if padded[axis] > 1:
+            src_strides[axis] = stride
+            stride *= padded[axis]
+        else:
+            src_strides[axis] = 0
+    indices = [0]
+    for axis in range(ndim):
+        dim = out_shape[axis]
+        s = src_strides[axis]
+        indices = [base + j * s for base in indices for j in range(dim)]
+    return indices
+
+
 class Tensor:
     """
     A multi-dimensional array with automatic differentiation.
@@ -161,10 +201,14 @@ class Tensor:
 
     def __add__(self, other: Union[Tensor, float, int]) -> Tensor:
         other = other if isinstance(other, Tensor) else Tensor(other)
-        # Elementwise or scalar broadcasting
         if self.shape == other.shape:
             out_flat = [a + b for a, b in zip(self._flat, other._flat)]
-            out = Tensor(_unflatten(out_flat, self.shape), requires_grad=(self.requires_grad or other.requires_grad), _children=(self, other), _op="+")
+            out = Tensor(
+                _unflatten(out_flat, self.shape),
+                requires_grad=(self.requires_grad or other.requires_grad),
+                _children=(self, other),
+                _op="+",
+            )
 
             def _backward():
                 if self.requires_grad:
@@ -180,50 +224,32 @@ class Tensor:
 
             out._backward = _backward
             return out
-        elif other.shape == ():  # Scalar addition
-            val = other._flat[0]
-            out_flat = [a + val for a in self._flat]
-            out = Tensor(_unflatten(out_flat, self.shape), requires_grad=(self.requires_grad or other.requires_grad), _children=(self, other), _op="+")
 
-            def _backward():
-                if self.requires_grad:
-                    if self.grad is None:
-                        self.grad = Tensor.zeros(*self.shape)
-                    for i in range(len(self._flat)):
-                        self.grad._flat[i] += out.grad._flat[i]
-                if other.requires_grad:
-                    if other.grad is None:
-                        other.grad = Tensor.zeros()
-                    other.grad._flat[0] += sum(out.grad._flat)
+        out_shape = _broadcast_shape(self.shape, other.shape)
+        map_self = _broadcast_index_map(self.shape, out_shape)
+        map_other = _broadcast_index_map(other.shape, out_shape)
+        out_flat = [self._flat[ia] + other._flat[ib] for ia, ib in zip(map_self, map_other)]
+        out = Tensor(
+            _unflatten(out_flat, out_shape),
+            requires_grad=(self.requires_grad or other.requires_grad),
+            _children=(self, other),
+            _op="+",
+        )
 
-            out._backward = _backward
-            return out
-        elif len(self.shape) == 2 and len(other.shape) == 2 and self.shape[1] == other.shape[1] and other.shape[0] == 1:
-            # (M, N) + (1, N) broadcasting
-            M, N = self.shape
-            out_flat = [0.0] * (M * N)
-            for i in range(M):
-                for j in range(N):
-                    out_flat[i * N + j] = self._flat[i * N + j] + other._flat[j]
-            out = Tensor(_unflatten(out_flat, self.shape), requires_grad=(self.requires_grad or other.requires_grad), _children=(self, other), _op="+")
+        def _backward():
+            if self.requires_grad:
+                if self.grad is None:
+                    self.grad = Tensor.zeros(*self.shape)
+                for ia, g in zip(map_self, out.grad._flat):
+                    self.grad._flat[ia] += g
+            if other.requires_grad:
+                if other.grad is None:
+                    other.grad = Tensor.zeros(*other.shape)
+                for ib, g in zip(map_other, out.grad._flat):
+                    other.grad._flat[ib] += g
 
-            def _backward():
-                if self.requires_grad:
-                    if self.grad is None:
-                        self.grad = Tensor.zeros(*self.shape)
-                    for k in range(len(self._flat)):
-                        self.grad._flat[k] += out.grad._flat[k]
-                if other.requires_grad:
-                    if other.grad is None:
-                        other.grad = Tensor.zeros(*other.shape)
-                    for j in range(N):
-                        col_sum = sum(out.grad._flat[i * N + j] for i in range(M))
-                        other.grad._flat[j] += col_sum
-
-            out._backward = _backward
-            return out
-        else:
-            raise ValueError(f"Shape mismatch in add: {self.shape} vs {other.shape}")
+        out._backward = _backward
+        return out
 
     def __radd__(self, other: Union[Tensor, float, int]) -> Tensor:
         return self + other
@@ -241,7 +267,12 @@ class Tensor:
         other = other if isinstance(other, Tensor) else Tensor(other)
         if self.shape == other.shape:
             out_flat = [a * b for a, b in zip(self._flat, other._flat)]
-            out = Tensor(_unflatten(out_flat, self.shape), requires_grad=(self.requires_grad or other.requires_grad), _children=(self, other), _op="*")
+            out = Tensor(
+                _unflatten(out_flat, self.shape),
+                requires_grad=(self.requires_grad or other.requires_grad),
+                _children=(self, other),
+                _op="*",
+            )
 
             def _backward():
                 if self.requires_grad:
@@ -257,26 +288,32 @@ class Tensor:
 
             out._backward = _backward
             return out
-        elif other.shape == ():  # Scalar multiplication
-            val = other._flat[0]
-            out_flat = [a * val for a in self._flat]
-            out = Tensor(_unflatten(out_flat, self.shape), requires_grad=(self.requires_grad or other.requires_grad), _children=(self, other), _op="*")
 
-            def _backward():
-                if self.requires_grad:
-                    if self.grad is None:
-                        self.grad = Tensor.zeros(*self.shape)
-                    for i in range(len(self._flat)):
-                        self.grad._flat[i] += val * out.grad._flat[i]
-                if other.requires_grad:
-                    if other.grad is None:
-                        other.grad = Tensor.zeros()
-                    other.grad._flat[0] += sum(a * g for a, g in zip(self._flat, out.grad._flat))
+        out_shape = _broadcast_shape(self.shape, other.shape)
+        map_self = _broadcast_index_map(self.shape, out_shape)
+        map_other = _broadcast_index_map(other.shape, out_shape)
+        out_flat = [self._flat[ia] * other._flat[ib] for ia, ib in zip(map_self, map_other)]
+        out = Tensor(
+            _unflatten(out_flat, out_shape),
+            requires_grad=(self.requires_grad or other.requires_grad),
+            _children=(self, other),
+            _op="*",
+        )
 
-            out._backward = _backward
-            return out
-        else:
-            raise ValueError(f"Shape mismatch in mul: {self.shape} vs {other.shape}")
+        def _backward():
+            if self.requires_grad:
+                if self.grad is None:
+                    self.grad = Tensor.zeros(*self.shape)
+                for ia, ib, g in zip(map_self, map_other, out.grad._flat):
+                    self.grad._flat[ia] += other._flat[ib] * g
+            if other.requires_grad:
+                if other.grad is None:
+                    other.grad = Tensor.zeros(*other.shape)
+                for ia, ib, g in zip(map_self, map_other, out.grad._flat):
+                    other.grad._flat[ib] += self._flat[ia] * g
+
+        out._backward = _backward
+        return out
 
     def __rmul__(self, other: Union[Tensor, float, int]) -> Tensor:
         return self * other
