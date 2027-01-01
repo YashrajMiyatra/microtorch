@@ -36,6 +36,7 @@ from .nn import (
     LabelSmoothingCrossEntropyLoss,
     HuberLoss,
     KLDivLoss,
+    NLLLoss,
 )
 from .optim import (
     SGD,
@@ -97,6 +98,7 @@ __all__ = [
     "LabelSmoothingCrossEntropyLoss",
     "HuberLoss",
     "KLDivLoss",
+    "NLLLoss",
     "SGD",
     "Adam",
     "AdamW",
