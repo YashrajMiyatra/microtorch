@@ -1192,3 +1192,55 @@ class KLDivLoss(Module):
 
         out._backward = _backward
         return out
+
+
+class NLLLoss(Module):
+    """
+    Negative Log-Likelihood Loss:
+    Expects log-probabilities of shape (N, C) or (C,) and integer class targets.
+    L_i = -log_probs[i, target_i]
+    """
+
+    def __init__(self, reduction: str = "mean") -> None:
+        super().__init__()
+        if reduction not in ("mean", "sum"):
+            raise ValueError(f"reduction must be 'mean' or 'sum', got '{reduction}'")
+        self.reduction = reduction
+
+    def forward(self, log_probs: Tensor, target: Tensor) -> Tensor:
+        if len(log_probs.shape) == 1:
+            n, c = 1, log_probs.shape[0]
+            targets = [int(target._flat[0])]
+        elif len(log_probs.shape) == 2:
+            n, c = log_probs.shape
+            if len(target._flat) != n:
+                raise ValueError(f"target batch size {len(target._flat)} must match {n}")
+            targets = [int(t) for t in target._flat]
+        else:
+            raise ValueError(f"NLLLoss expects 1D or 2D log_probs, got shape {log_probs.shape}")
+
+        total = 0.0
+        for row_idx, cls_idx in enumerate(targets):
+            if not (0 <= cls_idx < c):
+                raise ValueError(f"target class index {cls_idx} out of range [0, {c})")
+            total -= log_probs._flat[row_idx * c + cls_idx]
+
+        denom = float(n) if self.reduction == "mean" else 1.0
+        out = Tensor(
+            total / denom,
+            requires_grad=log_probs.requires_grad,
+            _children=(log_probs,),
+            _op="NLLLoss",
+        )
+
+        def _backward():
+            if log_probs.requires_grad:
+                if log_probs.grad is None:
+                    log_probs.grad = Tensor.zeros(*log_probs.shape)
+                out_g = out.grad._flat[0] if out.grad is not None else 1.0
+                scale = out_g / denom
+                for row_idx, cls_idx in enumerate(targets):
+                    log_probs.grad._flat[row_idx * c + cls_idx] -= scale
+
+        out._backward = _backward
+        return out
