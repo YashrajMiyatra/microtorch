@@ -1126,3 +1126,69 @@ class HuberLoss(Module):
 
         out._backward = _backward
         return out
+
+
+class KLDivLoss(Module):
+    """
+    Kullback-Leibler Divergence Loss:
+    Expects log-probabilities as pred and probabilities (or log-probabilities if log_target=True) as target.
+    L = sum(q * (log(q) - log_p))   when log_target=False
+      = sum(exp(q) * (q - log_p))   when log_target=True
+    """
+
+    def __init__(self, reduction: str = "mean", log_target: bool = False) -> None:
+        super().__init__()
+        if reduction not in ("mean", "sum", "batchmean"):
+            raise ValueError(f"reduction must be 'mean', 'sum', or 'batchmean', got '{reduction}'")
+        self.reduction = reduction
+        self.log_target = bool(log_target)
+
+    def forward(self, log_pred: Tensor, target: Tensor) -> Tensor:
+        if len(log_pred._flat) != len(target._flat):
+            raise ValueError(
+                f"log_pred and target must have same number of elements, got {len(log_pred._flat)} and {len(target._flat)}"
+            )
+        n = len(log_pred._flat)
+        if n == 0:
+            return Tensor(0.0, requires_grad=log_pred.requires_grad)
+
+        total = 0.0
+        target_probs: List[float] = []
+        for lp, t in zip(log_pred._flat, target._flat):
+            if self.log_target:
+                q = math.exp(t)
+                target_probs.append(q)
+                total += q * (t - lp)
+            else:
+                if t < 0.0:
+                    raise ValueError(f"target probabilities must be non-negative, got {t}")
+                target_probs.append(t)
+                if t > 0.0:
+                    total += t * (math.log(t) - lp)
+
+        if self.reduction == "mean":
+            denom = float(n)
+        elif self.reduction == "batchmean":
+            denom = float(log_pred.shape[0]) if len(log_pred.shape) >= 2 else 1.0
+        else:
+            denom = 1.0
+
+        loss_val = total / denom
+        out = Tensor(
+            loss_val,
+            requires_grad=log_pred.requires_grad,
+            _children=(log_pred,),
+            _op="KLDivLoss",
+        )
+
+        def _backward():
+            if log_pred.requires_grad:
+                if log_pred.grad is None:
+                    log_pred.grad = Tensor.zeros(*log_pred.shape)
+                out_g = out.grad._flat[0] if out.grad is not None else 1.0
+                scale = out_g / denom
+                for i, q in enumerate(target_probs):
+                    log_pred.grad._flat[i] += (-q) * scale
+
+        out._backward = _backward
+        return out
